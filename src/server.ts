@@ -1,28 +1,49 @@
+  });
+
+  server.registerTool(
+    "agents-instructions",
+    {
+      description:
+        "Call this first to learn how to use lyric-writer-agent. Returns the complete ROASTTID instructions, input fields, request example, error handling and Lyria handoff. Takes no arguments.",
+      inputSchema: z.object({})
+    },
+    readAgentInstructions
+  );
+
+  server.registerTool(
+    "lyric-writer-agent",
     {
       description:
         "Writes personalized comeback diss-track lyrics by analyzing an original song, lyrics, an image, or creative direction. Returns finished lyrics ready for music generation.",
-      inputSchema: z.object({
-        prompt: z.string().optional().describe(
+      inputSchema: z.strictObject({
+        prompt: z.string().trim().min(1).optional().describe(
           "Additional creative direction for the comeback."
         ),
-        imageUrl: z.string().optional().describe(
+        imageUrl: z.string().trim().min(1).optional().describe(
           "Public direct URL of the original roaster's image."
         ),
-        imageMimeType: z.string().optional().describe(
+        imageMimeType: z.string().trim().min(1).optional().describe(
           "Image MIME type, such as image/jpeg or image/png."
         ),
-        audioUrl: z.string().optional().describe(
+        audioUrl: z.string().trim().min(1).optional().describe(
           "Public direct URL of the original diss track."
         ),
-        audioMimeType: z.string().optional().describe(
+        audioMimeType: z.string().trim().min(1).optional().describe(
           "Audio MIME type, such as audio/mpeg or audio/wav."
         ),
-        lyrics: z.string().optional().describe(
+        lyrics: z.string().trim().min(1).optional().describe(
           "Original diss-track lyrics to analyze and respond to."
         )
       })
     },
     async ({ prompt, imageUrl, imageMimeType, audioUrl, audioMimeType, lyrics }) => {
+      if (!prompt && !lyrics && !imageUrl && !audioUrl) {
+        return toolError("Supply a prompt, original lyrics, imageUrl or audioUrl.");
+      }
+      if ((imageMimeType && !imageUrl) || (audioMimeType && !audioUrl)) {
+        return toolError("Each media MIME type requires its matching URL.");
+      }
+
       const parts: Array<
         | { text: string }
         | { fileData: { fileUri: string; mimeType?: string } }
@@ -72,29 +93,7 @@
         }
       );
 
-      const raw = await response.text();
-      const failure = () => ({
-        isError: true,
-        content: [{ type: "text" as const, text: `HTTP ${response.status} ${response.statusText}\n${raw}` }]
-      });
-
-      if (!response.ok) return failure();
-
-      const data: GeminiResponse = JSON.parse(raw);
-      const song = data?.result?.candidates?.[0];
-
-      if (!data?.success || data.errors?.length || data.result?.promptFeedback?.blockReason ||
-          song?.finishReason !== "STOP") return failure();
-
-      let text = "";
-      for (const part of song.content.parts) {
-        if (part.thought === true) continue;
-        if (typeof part.text !== "string") return failure();
-        text += part.text;
-      }
-
-      if (!text.trim()) return failure();
-      return { content: [{ type: "text" as const, text: text.trim() }] };
+      return readLyrics(response);
     }
   );
 
