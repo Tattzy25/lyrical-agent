@@ -16,6 +16,20 @@ imageMimeType	Actual image MIME type when known, such as image/jpeg or image/png
 Send MIME types alongside their corresponding URLs. The tool accepts one image and one audio URL per call. It has no Base64 or file-upload argument. If a call with media fails, preserve the failure. Do not silently retry without the media or claim it was analyzed.
 Example request
 This is the JSON body for an established MCP connection. Use a distinct request ID for each call. The sample uses text only.
+
+Handle the result
+Check for failure before reading any text. An error message can occupy the same text field as the lyrics.
+1. If the HTTP request fails, the response cannot be parsed, or the JSON-RPC reply has an error, stop and report the actual failure. Preserve the HTTP status and error body when available.
+2. For a raw JSON-RPC reply, match its ID to the request and read reply.result. If your MCP client already returns the tool result, use that object directly.
+3. If result.isError === true, surface the returned error text to the caller and stop. Do not require isError: false on success. The server omits this flag on successful calls.
+4. Expect exactly one text item with nonempty lyrics. If the result is malformed, empty, or contains an explanation or refusal instead of lyrics, report the failure and stop.
+5. On success, return only result.content[0].text. Preserve section labels and line breaks. Add no commentary, quotes, code fences, scores, metadata or JSON wrapper to the lyrics.
+6. When the existing workflow authorizes music generation, pass that same text to Lyria’s custom lyrics input. A successful lyric call alone does not establish that an MP3 exists.
+Never retry automatically, switch models, generate substitute lyrics, or pass error text to music generation.
+Server configuration
+The Worker handles Cloudflare credentials and calls google/gemini-4-neon through roasttid-way with medium thinking and cache lookup skipped. Do not include credentials, model settings, gateway headers or system instructions in tool arguments.
+
+
 {
   "jsonrpc": "2.0",
   "id": 1,
@@ -28,14 +42,3 @@ This is the JSON body for an established MCP connection. Use a distinct request 
     }
   }
 }
-Handle the result
-Check for failure before reading any text. An error message can occupy the same text field as the lyrics.
-1. If the HTTP request fails, the response cannot be parsed, or the JSON-RPC reply has an error, stop and report the actual failure. Preserve the HTTP status and error body when available.
-2. For a raw JSON-RPC reply, match its ID to the request and read reply.result. If your MCP client already returns the tool result, use that object directly.
-3. If result.isError === true, surface the returned error text to the caller and stop. Do not require isError: false on success. The server omits this flag on successful calls.
-4. Expect exactly one text item with nonempty lyrics. If the result is malformed, empty, or contains an explanation or refusal instead of lyrics, report the failure and stop.
-5. On success, return only result.content[0].text. Preserve section labels and line breaks. Add no commentary, quotes, code fences, scores, metadata or JSON wrapper to the lyrics.
-6. When the existing workflow authorizes music generation, pass that same text to Lyria’s custom lyrics input. A successful lyric call alone does not establish that an MP3 exists.
-Never retry automatically, switch models, generate substitute lyrics, or pass error text to music generation.
-Server configuration
-The Worker handles Cloudflare credentials and calls google/gemini-4-neon through roasttid-way with medium thinking and cache lookup skipped. Do not include credentials, model settings, gateway headers or system instructions in tool arguments.
